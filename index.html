@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice Archive Tool — VisionQuantech</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:900px;margin:0 auto;padding:24px 16px;color:#111;line-height:1.5}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:20px;margin-top:28px}
+p.sub{color:#555;margin:0 0 20px}
+label{display:block;font-weight:600;margin:14px 0 4px}
+input[type=text],input[type=number],input[type=date],textarea,select{width:100%;padding:9px 10px;border:1px solid #bbb;border-radius:6px;font:inherit;box-sizing:border-box}
+textarea{min-height:90px}small{color:#666;font-weight:400}
+button{padding:10px 18px;border:0;border-radius:6px;background:#111;color:#fff;font:inherit;cursor:pointer;margin:12px 8px 0 0}
+button.secondary{background:#eee;color:#111}
+#status{color:#555;margin-top:10px}
+.card{border:1px solid #ddd;border-radius:8px;padding:14px 16px;margin:14px 0}
+.err{color:#b00020;white-space:pre-wrap}.note{color:#555;font-size:14px}
+.saved{border-top:1px solid #ddd;margin-top:24px;padding-top:8px}
+.saved li{margin:6px 0}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:6px 8px;text-align:left;font-size:14px}
+</style>
+</head>
+<body>
+<h1>Invoice Archive Tool</h1>
+<p class="sub">Archive invoices locally (date range / party), search by number, party or date, and retrieve any archived record. <b>Local storage only — nothing is uploaded.</b></p>
+<h2>Archive an invoice</h2>
+<form id="addf" onsubmit="addInv();return false;">
+<label>Invoice number * <input type="text" data-f="invoice_number" placeholder="INV-101"></label>
+<label>Party / customer * <input type="text" data-f="party" placeholder="Acme Traders"></label>
+<label>Date * <input type="date" data-f="date"></label>
+<label>Amount (Rs) * <input type="number" min="0" step="any" data-f="amount" placeholder="12500"></label>
+<label>Status * <select data-f="status"><option value="unpaid">Unpaid</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option><option value="draft">Draft</option></select></label>
+<label>Notes <input type="text" data-f="notes" placeholder="optional"></label>
+<button type="submit">Archive invoice</button>
+</form>
+<h2>Search the archive</h2>
+<form id="sf" onsubmit="searchInv();return false;">
+<label>Search text <small>matches number, party, notes, status</small><input type="text" data-f="q" placeholder="Acme"></label>
+<label>Party <input type="text" data-f="party" placeholder=""></label>
+<label>Invoice number <input type="text" data-f="invoice_number" placeholder=""></label>
+<label>Date from <input type="date" data-f="date_from"></label>
+<label>Date to <input type="date" data-f="date_to"></label>
+<label>Status <select data-f="status"><option value="">Any</option><option value="paid">Paid</option><option value="unpaid">Unpaid</option><option value="cancelled">Cancelled</option><option value="draft">Draft</option></select></label>
+<button type="submit">Search</button>
+<button type="button" class="secondary" onclick="searchInv(true)">Show all</button>
+</form>
+<p id="status"></p>
+<div id="out"></div>
+<div class="saved"><h2>Saved summaries</h2><ul id="saved"></ul></div>
+<script>
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function table(list){
+  if(!list.length) return '<p>No invoices found.</p>';
+  return '<table><tr><th>Number</th><th>Party</th><th>Date</th><th>Amount</th><th>Status</th><th></th></tr>'+list.map(e=>'<tr><td>'+esc(e.invoice_number)+'</td><td>'+esc(e.party)+'</td><td>'+esc(e.date)+'</td><td>Rs '+Number(e.amount).toLocaleString('en-IN',{minimumFractionDigits:2})+'</td><td>'+esc(e.status)+'</td><td><button onclick="delInv(\''+e.id+'\')">Delete</button></td></tr>').join('')+'</table>';
+}
+async function addInv(){
+  const body={};
+  document.querySelectorAll('#addf [data-f]').forEach(el=>{body[el.dataset.f]=el.type==='number'?(el.value===''?'':Number(el.value)):el.value;});
+  const r=await fetch('/api/archive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json();
+  document.getElementById('status').textContent=r.ok?('Archived — id '+j.id):('Error: '+(j.error||'error'));
+  if(r.ok) searchInv(true);
+}
+async function searchInv(all){
+  const q={};
+  document.querySelectorAll('#sf [data-f]').forEach(el=>{if(el.value) q[el.dataset.f]=el.value;});
+  if(all) {for(const k in q) delete q[k];}
+  const qs=new URLSearchParams(q).toString();
+  const r=await fetch('/api/search'+(qs?'?'+qs:''));
+  const j=await r.json();
+  const out=document.getElementById('out');
+  if(!r.ok){out.innerHTML='<p class="err">'+esc(j.error||'error')+'</p>';return;}
+  out.innerHTML='<h2>Results ('+j.invoices.length+')</h2>'+table(j.invoices);
+}
+async function delInv(id){
+  await fetch('/api/delete-invoice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+  searchInv(true);
+}
+async function list(){
+  const r=await fetch('/api/items');const j=await r.json();
+  document.getElementById('saved').innerHTML=j.items.map(e=>'<li>'+esc(e.title)+' <a href="/api/export/'+e.id+'?fmt=md">md</a> <a href="/api/export/'+e.id+'?fmt=txt">txt</a></li>').join('')||'<li>No saved summaries yet — use /api/calc with an invoices JSON list to summarise a batch.</li>';
+}
+searchInv(true); list();
+</script>
+</body>
+</html>
