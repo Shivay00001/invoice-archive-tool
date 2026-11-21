@@ -1,5 +1,7 @@
 # Invoice Archive Tool
 
+Built by [VisionQuantech](https://visionquantech.com) — AI agents, apps & tools for small businesses.
+
 Archive invoices by date range / party, search by number / party / date, retrieve archived records. Local storage only.
 
 ## Run
